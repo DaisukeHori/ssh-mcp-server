@@ -7,6 +7,9 @@ import { SshKeyService } from "./service.js";
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 
+/** ツール応答の JSON の字下げ幅（既存ツールと同じ 2 桁） */
+const JSON_INDENT = 2;
+
 const ADMIN_REQUIRED = "Admin Key required. This tool requires ?key=ADMIN_KEY in the URL.";
 
 function failure(message: string): ToolResult {
@@ -14,7 +17,7 @@ function failure(message: string): ToolResult {
 }
 
 function success(body: object): ToolResult {
-  return { content: [{ type: "text", text: JSON.stringify(body, null, 2) }] };
+  return { content: [{ type: "text", text: JSON.stringify(body, null, JSON_INDENT) }] };
 }
 
 function view(record: KeyRecord): object {
