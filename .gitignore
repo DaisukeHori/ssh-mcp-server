@@ -3,3 +3,8 @@ dist/
 .env
 *.js.map
 *.d.ts.map
+
+# サーバー上のデータ（秘密を含む）
+/user-keys.json
+/ssh-keys/
+tools/lint/node_modules/

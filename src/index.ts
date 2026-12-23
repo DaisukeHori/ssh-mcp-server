@@ -10,6 +10,7 @@ import { CommandRunner } from "./services/command-runner.js";
 import { buildCallerContext } from "./services/caller-context.js";
 import { registerSSHTools } from "./tools/ssh-tools.js";
 import { registerAdminTools } from "./tools/admin-tools.js";
+import { KeyRepository, SshKeyService, registerSshKeyTools } from "./modules/ssh-keys/index.js";
 
 const PORT = parseInt(process.env.PORT || "3000", 10);
 const ADMIN_KEY = process.env.ADMIN_KEY || "";
@@ -17,6 +18,7 @@ const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET || "";
 const BLOCKED_HOSTS = (process.env.BLOCKED_HOSTS || "").split(",").filter(Boolean);
 const DATA_DIR = process.env.DATA_DIR || process.cwd();
 const USER_KEYS_FILE = pathResolve(DATA_DIR, "user-keys.json");
+const SSH_KEYS_DIR = pathResolve(DATA_DIR, "ssh-keys");
 
 if (!ADMIN_KEY) {
   console.error("ERROR: ADMIN_KEY environment variable is required.");
@@ -27,6 +29,10 @@ if (!ADMIN_KEY) {
 const sshManager = new SSHSessionManager(BLOCKED_HOSTS);
 const keyStore = new KeyStore(USER_KEYS_FILE, ADMIN_KEY);
 const cmdRunner = new CommandRunner();
+const sshKeys = new SshKeyService(
+  new KeyRepository(SSH_KEYS_DIR),
+  () => keyStore.listUserKeys().map((k) => k.label),
+);
 
 const app = express();
 
@@ -54,9 +60,13 @@ app.post("/mcp", async (req: Request, res: Response) => {
   if (!ctx) { res.status(403).json({ error: "No valid keys found" }); return; }
 
   try {
-    const server = new McpServer({ name: "ssh-mcp-server", version: "2.1.0" });
-    registerSSHTools(server, sshManager, cmdRunner, ctx);
+    const server = new McpServer({ name: "ssh-mcp-server", version: "2.2.0" });
+    registerSSHTools(server, sshManager, cmdRunner, ctx, sshKeys);
     registerAdminTools(server, keyStore, ctx);
+    registerSshKeyTools(server, sshKeys, {
+      isAdmin: ctx.hasAdmin,
+      userLabels: ctx.userKeys.map((k) => k.label),
+    });
 
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined, enableJsonResponse: true,
@@ -128,7 +138,7 @@ app.post("/webhook/github", (req: Request, res: Response) => {
 app.listen(PORT, "0.0.0.0", () => {
   console.error(`
 ╔═══════════════════════════════════════════════════╗
-║         SSH MCP Server v2.1.0                     ║
+║         SSH MCP Server v2.2.0                     ║
 ║───────────────────────────────────────────────────║
 ║  Endpoint:  http://0.0.0.0:${PORT}/mcp?key=...        ║
 ║  Multi-key: ?key=ak&key=uk_a&key=uk_b             ║

@@ -1,0 +1,7 @@
+#!/bin/sh
+# 一度だけ実行: git config core.hooksPath .githooks
+# push の前に型・禁止事項・試験を確かめる（main への push はそのまま本番に反映される）
+set -e
+npx tsc
+npm --prefix tools/lint run lint
+node --test test/*.test.mjs

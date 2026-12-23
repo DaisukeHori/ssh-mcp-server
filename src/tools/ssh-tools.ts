@@ -3,12 +3,14 @@ import { z } from "zod";
 import { SSHSessionManager } from "../services/ssh-session-manager.js";
 import { CommandRunner } from "../services/command-runner.js";
 import { CallerContext } from "../services/caller-context.js";
+import { KeyNameSchema, SshKeyService } from "../modules/ssh-keys/index.js";
 
 export function registerSSHTools(
   server: McpServer,
   manager: SSHSessionManager,
   cmdRunner: CommandRunner,
-  ctx: CallerContext
+  ctx: CallerContext,
+  keys: SshKeyService
 ): void {
 
   // ─────────────────────────────────────────────
@@ -48,6 +50,8 @@ EXAMPLES:
   - Connect to server: host="192.168.1.100", username="root", password="secret"
   - Connect with label: host="10.0.0.5", username="deploy", password="xxx", label="web-server"
   - Connect with key: host="10.0.0.5", username="deploy", private_key="-----BEGIN OPENSSH PRIVATE KEY-----..."
+  - Connect with a server-stored key (preferred, no secret in the conversation): host="10.0.0.5", username="deploy", key_name="web"
+    Stored keys are listed by ssh_key_list.
 
 ERRORS:
   - "User Key required" → You need a User Key in ?key= URL param
@@ -60,6 +64,7 @@ ERRORS:
         password: z.string().optional().describe("Password for password-based authentication"),
         private_key: z.string().optional().describe("Full private key content in PEM format (-----BEGIN OPENSSH PRIVATE KEY-----...)"),
         passphrase: z.string().optional().describe("Passphrase to decrypt an encrypted private key"),
+        key_name: KeyNameSchema.optional().describe("Name of a key stored on this server (see ssh_key_list). Do not combine with password/private_key/passphrase."),
         label: z.string().optional().describe("Human-readable label for this session (e.g. 'proxmox-host', 'web-server'). Shown in ssh_list_sessions."),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
@@ -69,9 +74,18 @@ ERRORS:
         return { isError: true, content: [{ type: "text", text: "User Key required. Add ?key=uk_xxx or create one via user_key_create." }] };
       }
       try {
+        let privateKey = params.private_key;
+        if (params.key_name !== undefined) {
+          if (params.password !== undefined || params.private_key !== undefined || params.passphrase !== undefined) {
+            return { isError: true, content: [{ type: "text", text: "key_name cannot be combined with password, private_key or passphrase." }] };
+          }
+          privateKey = keys.privateKeyForConnection(params.key_name, ctx.primaryUserKey.label, {
+            host: params.host, port: params.port, username: params.username,
+          });
+        }
         const session = await manager.connect({
           host: params.host, port: params.port, username: params.username,
-          password: params.password, privateKey: params.private_key,
+          password: params.password, privateKey,
           passphrase: params.passphrase, label: params.label,
           ownerKey: ctx.primaryUserKey.key,
         });
